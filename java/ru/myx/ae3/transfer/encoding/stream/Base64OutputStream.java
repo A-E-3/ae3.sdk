@@ -1,211 +1,171 @@
-/*
- * Code: Base64OutputStream.java Originator: Java@Larsan.Net Address:
- * www.larsan.net/java/ Contact: webmaster@larsan.net
- *
- * Copyright (C) 2000 Lars J. Nilsson
- *
- * This program is free software; you can redistribute it and/or modify it under
- * the terms of the GNU General Public License as published by the Free Software
- * Foundation; either version 2 of the License, or (at your option) any later
- * version.
- *
- * This program is distributed in the hope that it will be useful, but WITHOUT
- * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
- * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
- * details.
- *
- * You should have received a copy of the GNU General Public License along with
- * this program; if not, write to the Free Software Foundation, Inc., 59 Temple
- * Place - Suite 330, Boston, MA 02111-1307, USA.
- */
-
 package ru.myx.ae3.transfer.encoding.stream;
 
 import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
-/** This class provides an OutputStream that encodes it's content to the Base 64 encoding. It is
- * implemented as an FilterOutputStream so any OutputStream can be wrapped in it to provide the
- * encoding.
+import ru.myx.util.Base64;
+
+/** An output stream that writes what it is given as base64 text (RFC 4648) with line breaks
+ * (RFC 2045), on top of another output stream.
  * <p>
+ * Three bytes make four characters, so up to two bytes wait in the stream until more come.
+ * Flushing writes them with padding, so flush at the end of the data only. Encoding runs in
+ * windows through {@link ru.myx.util.Base64#encodeBlock}.
  *
- * The base 64 encoding is defined in RFC 1522. Basically it splits 3 bytes (3 * 8 bits) into four
- * groups (4 * 6 bits) which is represented by a character value. This behavior makes sure that no
- * bit of a higher order than 6 is sent to a stream.
- * <p>
- *
- * For email message body purposes the line length of the base 64 encoding is provided in the static
- * variable DEFAULT_LINE_LENGTH.
- *
- * @author Lars J. Nilsson
- * @version 1.0 23/10/00 */
+ * @author myx */
 public class Base64OutputStream extends FilterOutputStream {
-	
-	/** Default line length, ie: 76. */
+
+	/** Characters in an encoded line when none is given. */
 	public static final int DEFAULT_LINE_LENGTH = 76;
-	
-	// instance data
-	private static final char[] XLAT = {
-			'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c', 'd', 'e', 'f', 'g',
-			'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '/'
-	};
-	
+
+	private static final int WINDOW_BYTES = 3 * 1024;
+
 	private final int lineLength;
-	
-	private int bufferSize, lineCount, totalCount;
-	
-	// base 64 character scheme
-	private final byte[] buffer;
-	
-	/** Construct a new Base64OutputStream with default line length (76).
+
+	private final byte[] buffer = new byte[3];
+
+	private final byte[] window = new byte[Base64OutputStream.WINDOW_BYTES / 3 * 4];
+
+	private int bufferSize;
+
+	private int lineCount;
+
+	private int totalCount;
+
+	/** Creates a stream with lines of {@link #DEFAULT_LINE_LENGTH} characters.
 	 *
 	 * @param out */
 	public Base64OutputStream(final OutputStream out) {
-		
+
 		this(out, Base64OutputStream.DEFAULT_LINE_LENGTH);
 	}
-	
-	/** Contruct a new Base64OutputStream. To enable unlimited line length set the
-	 * <code>lineLength</code> parameter to -1.
+
+	/** Creates a stream.
 	 *
 	 * @param out
-	 * @param lineLength */
+	 * @param lineLength
+	 *            Characters in a line, zero or less for no line breaks. */
 	public Base64OutputStream(final OutputStream out, final int lineLength) {
-		
+
 		super(out);
 		this.lineLength = lineLength;
-		this.bufferSize = 0;
-		this.lineCount = 0;
-		this.totalCount = 0;
-		this.buffer = new byte[3];
 	}
-	
-	/** Close the stream. This method will force bytes left in the buffer to be encoded to the
-	 * stream. */
+
+	/** Flushes, then closes this stream and the one under it.
+	 *
+	 * @throws IOException
+	 *            If reading or writing fails. */
 	@Override
 	public void close() throws IOException {
-		
+
 		this.flush();
 		super.close();
 	}
-	
-	/** This method performs the actual encoding upon the received buffer.
+
+	/** Encodes source[start..end) in windows, breaking lines where they are full.
 	 *
-	 * @throws IOException */
-	private void encodeBuffer() throws IOException {
-		
-		// check line length -> add newLine and reset count
-		if (this.lineLength > 0 && this.lineCount + 4 > this.lineLength) {
-			this.out.write('\r');
-			this.out.write('\n');
-			this.lineCount = 0;
-		}
-		
-		// zero fill unused buffer slots
-		if (this.bufferSize < 3) {
-			switch (this.bufferSize) {
-				// если второй пуст
-				case 1 :
-					this.buffer[1] = 0x00;
-					// если третий пуст
-					// $FALL-THROUGH$
-				case 2 :
-					this.buffer[2] = 0x00;
-					// $FALL-THROUGH$
-				default :
+	 * @param source
+	 * @param start
+	 * @param end
+	 * @throws IOException
+	 *            If reading or writing fails. */
+	private void encodeRun(final byte[] source, final int start, final int end) throws IOException {
+
+		for (int position = start; position < end;) {
+			if (this.lineLength > 0 && this.lineCount + 4 > this.lineLength) {
+				this.out.write('\r');
+				this.out.write('\n');
+				this.lineCount = 0;
 			}
+			final long room = this.lineLength > 0
+				? Math.max(1, (this.lineLength - this.lineCount) / 4)
+				: Base64OutputStream.WINDOW_BYTES;
+			final int stop = position + (int) Math.min(Math.min(room * 3, Base64OutputStream.WINDOW_BYTES), end - position);
+			final int written = Base64.encodeBlock(source, position, stop, this.window, 0);
+			this.out.write(this.window, 0, written);
+			this.lineCount += written;
+			this.totalCount += written;
+			position = stop;
 		}
-		
-		// encode the first byte into two characters
-		this.out.write(Base64OutputStream.XLAT[this.buffer[0] >>> 2 & 0x3f]);
-		this.out.write(Base64OutputStream.XLAT[this.buffer[0] << 4 & 0x30 | this.buffer[1] >>> 4 & 0x0f]);
-		
-		// then check the number of bytes to encode and
-		// fill with '=' characters if we're at the end of the file
-		// and have empty buffer slots
-		
-		switch (this.bufferSize) {
-			case 3 :
-				this.out.write(Base64OutputStream.XLAT[this.buffer[1] << 2 & 0x3c | this.buffer[2] >>> 6 & 0x03]);
-				this.out.write(Base64OutputStream.XLAT[this.buffer[2] & 0x3f]);
-				break;
-			
-			case 2 :
-				this.out.write(Base64OutputStream.XLAT[this.buffer[1] << 2 & 0x3c | this.buffer[2] >>> 6 & 0x03]);
-				this.out.write('=');
-				break;
-			
-			case 1 :
-				this.out.write('=');
-				this.out.write('=');
-				break;
-			
-			default :
-		}
-		
-		// update counts and set buffer size to zero
-		this.lineCount += 4;
-		this.bufferSize = 0;
-		this.totalCount += 4;
 	}
-	
-	/** Flush the stream. This method will force bytes in the buffer to be encoded to the stream. */
+
+	/** Writes the bytes that wait for a group of three, with padding.
+	 *
+	 * @throws IOException
+	 *            If reading or writing fails. */
 	@Override
 	public void flush() throws IOException {
-		
+
 		if (this.bufferSize > 0) {
-			this.encodeBuffer();
+			this.encodeRun(this.buffer, 0, this.bufferSize);
+			this.bufferSize = 0;
 		}
 	}
-	
-	/** Get the number of encoded bytes written to the stream. If this method is called before the
-	 * stream is closed or flushed there might be trailing bytes left in the buffer.
+
+	/** Returns the number of encoded characters written so far. Line breaks and the bytes still
+	 * waiting are not counted.
 	 *
-	 * @return int */
+	 * @return count */
 	public int getWrittenLength() {
-		
+
 		return this.totalCount;
 	}
-	
-	/** Write and encode byte array to the stream. This stream is buffered to create the encoded
-	 * content, flush or close to empty the buffer. */
+
+	/** Encodes a whole array.
+	 *
+	 * @param in
+	 * @throws IOException
+	 *            If reading or writing fails. */
 	@Override
 	public void write(final byte[] in) throws IOException {
-		
-		for (int pos = 0, left = in.length; left > 0; left--, pos++) {
-			this.buffer[this.bufferSize] = in[pos];
-			if (++this.bufferSize > 2) {
-				this.encodeBuffer();
-			}
-		}
+
+		this.write(in, 0, in.length);
 	}
-	
-	/** Write and encode a part of a byte array to the stream, starting at <code>startAt</code> and
-	 * writing <code>length</code> bytes. This stream is buffered to create the encoded content,
-	 * flush or close to empty the buffer. */
+
+	/** Encodes a part of an array.
+	 *
+	 * @param in
+	 * @param startAt
+	 * @param length
+	 * @throws IOException
+	 *            If reading or writing fails. */
 	@Override
 	public void write(final byte[] in, final int startAt, final int length) throws IOException {
-		
-		for (int pos = startAt, left = length; left > 0; left--, pos++) {
-			this.buffer[this.bufferSize] = in[pos];
-			if (++this.bufferSize > 2) {
-				this.encodeBuffer();
+
+		int position = startAt;
+		final int end = startAt + length;
+		if (this.bufferSize > 0) {
+			while (position < end && this.bufferSize < 3) {
+				this.buffer[this.bufferSize++] = in[position++];
 			}
+			if (this.bufferSize < 3) {
+				return;
+			}
+			this.encodeRun(this.buffer, 0, 3);
+			this.bufferSize = 0;
+		}
+		final int whole = position + (end - position) / 3 * 3;
+		if (whole > position) {
+			this.encodeRun(in, position, whole);
+		}
+		for (position = whole; position < end; ++position) {
+			this.buffer[this.bufferSize++] = in[position];
 		}
 	}
-	
-	/** Write a byte to the output stream. The byte may be kept in a buffer for encoding purposes,
-	 * the buffer can be cleared by flushing or closing the stream.
+
+	/** Encodes one byte.
 	 *
 	 * @param b
-	 * @throws IOException */
+	 * @throws IOException
+	 *            If reading or writing fails. */
 	@Override
 	public void write(final int b) throws IOException {
-		
+
 		this.buffer[this.bufferSize] = (byte) b;
 		if (++this.bufferSize > 2) {
-			this.encodeBuffer();
+			this.encodeRun(this.buffer, 0, 3);
+			this.bufferSize = 0;
 		}
 	}
 }

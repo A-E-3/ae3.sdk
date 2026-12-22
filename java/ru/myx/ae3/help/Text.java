@@ -9,6 +9,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -20,6 +21,9 @@ import ru.myx.sapi.FormatSAPI;
 
 /** @author myx */
 public final class Text {
+
+	private static final HexFormat HEX = HexFormat.of();
+
 
 	private static final Map<Character, String> TRANSLIT_XLAT = new HashMap<>(128);
 	static {
@@ -356,19 +360,11 @@ public final class Text {
 				case '`' :
 				case '\r' :
 				case '\n' :
-					result.append('%');
-					if (b < 16) {
-						result.append('0');
-					}
-					result.append(Integer.toHexString(b));
+					result.append('%').append(Text.HEX.toHighHexDigit(b)).append(Text.HEX.toLowHexDigit(b));
 					break;
 				default :
 					if (b < 32 || b >= 127) {
-						result.append('%');
-						if (b < 16) {
-							result.append('0');
-						}
-						result.append(Integer.toHexString(b));
+						result.append('%').append(Text.HEX.toHighHexDigit(b)).append(Text.HEX.toLowHexDigit(b));
 					} else {
 						result.append((char) b);
 					}
@@ -409,19 +405,11 @@ public final class Text {
 					case '`' :
 					case '\r' :
 					case '\n' :
-						result.append('%');
-						if (b < 16) {
-							result.append('0');
-						}
-						result.append(Integer.toHexString(b));
+						result.append('%').append(Text.HEX.toHighHexDigit(b)).append(Text.HEX.toLowHexDigit(b));
 						break;
 					default :
 						if (b < 32 || b >= 127) {
-							result.append('%');
-							if (b < 16) {
-								result.append('0');
-							}
-							result.append(Integer.toHexString(b));
+							result.append('%').append(Text.HEX.toHighHexDigit(b)).append(Text.HEX.toLowHexDigit(b));
 						} else {
 							result.append((char) b);
 						}
@@ -477,20 +465,12 @@ public final class Text {
 				case '`' :
 				case '\r' :
 				case '\n' : {
-					result.append('%');
-					if (b < 16) {
-						result.append('0');
-					}
-					result.append(Integer.toHexString(b));
+					result.append('%').append(Text.HEX.toHighHexDigit(b)).append(Text.HEX.toLowHexDigit(b));
 					break;
 				}
 				default :
 					if (b < 32 || b >= 127) {
-						result.append('%');
-						if (b < 16) {
-							result.append('0');
-						}
-						result.append(Integer.toHexString(b));
+						result.append('%').append(Text.HEX.toHighHexDigit(b)).append(Text.HEX.toLowHexDigit(b));
 					} else {
 						result.append((char) b);
 					}
@@ -544,20 +524,12 @@ public final class Text {
 					case '`' :
 					case '\r' :
 					case '\n' : {
-						result.append('%');
-						if (b < 16) {
-							result.append('0');
-						}
-						result.append(Integer.toHexString(b));
+						result.append('%').append(Text.HEX.toHighHexDigit(b)).append(Text.HEX.toLowHexDigit(b));
 						break;
 					}
 					default :
 						if (b < 32 || b >= 127) {
-							result.append('%');
-							if (b < 16) {
-								result.append('0');
-							}
-							result.append(Integer.toHexString(b));
+							result.append('%').append(Text.HEX.toHighHexDigit(b)).append(Text.HEX.toLowHexDigit(b));
 						} else {
 							result.append((char) b);
 						}

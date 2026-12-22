@@ -1,113 +1,108 @@
-/*
- * Code: Q_InputStream.java Originator: Java@Larsan.Net Address:
- * www.larsan.net/java/ Contact: webmaster@larsan.net
- * 
- * Copyright (C) 2000 Lars J. Nilsson
- * 
- * This program is free software; you can redistribute it and/or modify it under
- * the terms of the GNU General Public License as published by the Free Software
- * Foundation; either version 2 of the License, or (at your option) any later
- * version.
- * 
- * This program is distributed in the hope that it will be useful, but WITHOUT
- * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
- * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
- * details.
- * 
- * You should have received a copy of the GNU General Public License along with
- * this program; if not, write to the Free Software Foundation, Inc., 59 Temple
- * Place - Suite 330, Boston, MA 02111-1307, USA.
- */
-
 package ru.myx.ae3.transfer.encoding.stream;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 
-/**
- * This class provides an InputStream for reading "Q" encoded data in mail
- * headers. It extends the QuotedPrintableInputStream.
- * <p>
- * 
- * @author Lars J. Nilsson
- * @version 1.0 23/10/00
- */
-
+/** An input stream that reads the text of a "Q" header word (RFC 2047) and gives the bytes it
+ * stands for, on top of another input stream: an underscore becomes a blank, escapes become bytes
+ * and line breaks are dropped. Only upper case hex digits are recognised. It reads ahead from the
+ * stream under it, up to 4096 bytes, so that stream should end where the data ends.
+ *
+ * @author myx */
 public class Q_InputStream extends FilterInputStream {
-	
-	// the hex notation characters
-	private static final char[]	THEX	= {
-			'0',
-			'1',
-			'2',
-			'3',
-			'4',
-			'5',
-			'6',
-			'7',
-			'8',
-			'9',
-			'A',
-			'B',
-			'C',
-			'D',
-			'E',
-			'F'						};
-	
-	// the hex character values
-	private static final byte[]	MATRIX	= new byte[256];
-	
+
+	private static final byte[] MATRIX = new byte[256];
+
 	static {
-		// fill the matrix so that matrix[hexCharacter] equals real value
-		for (int i = 0; i < Q_InputStream.THEX.length; ++i) {
-			Q_InputStream.MATRIX[Q_InputStream.THEX[i]] = (byte) i;
+		final byte[] digits = "0123456789ABCDEF".getBytes(StandardCharsets.US_ASCII);
+		for (int i = 0; i < digits.length; ++i) {
+			Q_InputStream.MATRIX[digits[i]] = (byte) i;
 		}
 	}
-	
-	/**
-	 * Construct a new Q_InputStream wrapped around the parameter input stream.
-	 * 
-	 * @param in
-	 */
+
+	private final byte[] raw = new byte[4096];
+
+	private int rawIndex;
+
+	private int rawSize;
+
+	private boolean finished;
+
+	/** Creates a stream.
+	 *
+	 * @param in */
 	public Q_InputStream(final InputStream in) {
-		super( in );
+
+		super(in);
 	}
-	
-	/**
-	 * Not implemented! Will throw an IOException if used.
-	 */
+
+	/** Not supported.
+	 *
+	 * @throws IOException
+	 *            Always. */
 	@Override
 	public int available() throws IOException {
-		throw new IOException( "Method not suported: available()" );
+
+		throw new IOException("Method not suported: available()");
 	}
-	
-	/**
-	 * Not implemented!
-	 */
+
+	/** Returns the next byte of the stream under this one, 0 to 255, or -1 at its end, from a buffer
+	 * filled by reads of up to 4096 bytes.
+	 *
+	 * @return byte value or -1
+	 * @throws IOException
+	 *            If reading or writing fails. */
+	private int input() throws IOException {
+
+		while (this.rawIndex >= this.rawSize) {
+			if (this.finished) {
+				return -1;
+			}
+			final int count = this.in.read(this.raw);
+			if (count == -1) {
+				this.finished = true;
+				return -1;
+			}
+			this.rawSize = count;
+			this.rawIndex = 0;
+		}
+		return this.raw[this.rawIndex++] & 0xFF;
+	}
+
+	/** Does nothing, marking is not supported. */
 	public void mark() {
 		// empty
 	}
-	
-	/**
-	 * Checks if the stream supports marks, which it does not.
-	 */
+
+	/** Does nothing, marking is not supported.
+	 *
+	 * @param readLimit */
+	@Override
+	public void mark(final int readLimit) {
+		// empty
+	}
+
+	/** Tells that marking is not supported.
+	 *
+	 * @return false */
 	@Override
 	public boolean markSupported() {
+
 		return false;
 	}
-	
-	/**
-	 * Read a single byte from the stream. This method will return a byte value
-	 * as an integer or mark the end of the stream with -1.
-	 */
+
+	/** Reads one decoded byte.
+	 *
+	 * @return byte value, or -1 at the end
+	 * @throws IOException
+	 *            If reading or writing fails. */
 	@Override
 	public int read() throws IOException {
+
 		for (;;) {
-			final int a = this.in.read();
-			// underscore represents spaces in this decoding
-			// and new lines or returns shouldn't exist, but if they
-			// do we'll simply ignore them
+			final int a = this.input();
 			if (a == '_') {
 				return ' ';
 			}
@@ -115,11 +110,11 @@ public class Q_InputStream extends FilterInputStream {
 				continue;
 			}
 			if (a == '=') {
-				final int b = this.in.read();
+				final int b = this.input();
 				if (b == -1) {
 					return -1;
 				}
-				final int c = this.in.read();
+				final int c = this.input();
 				if (c == -1) {
 					return -1;
 				}
@@ -128,23 +123,30 @@ public class Q_InputStream extends FilterInputStream {
 			return a;
 		}
 	}
-	
-	/**
-	 * Read bytes from stream into array. Will return -1 if the stream is ended
-	 * or the number of bytes read.
-	 */
+
+	/** Reads into a whole array.
+	 *
+	 * @param out
+	 * @return number of bytes read, or -1 at the end
+	 * @throws IOException
+	 *            If reading or writing fails. */
 	@Override
 	public int read(final byte[] out) throws IOException {
-		return this.read( out, 0, out.length );
+
+		return this.read(out, 0, out.length);
 	}
-	
-	/**
-	 * Read bytes from stream into array starting at <code>startAt</code>,
-	 * reading <code>length</code> number of bytes. Will return -1 if the stream
-	 * is ended or the number of bytes read.
-	 */
+
+	/** Reads into a part of an array, until it is full or the data ends.
+	 *
+	 * @param out
+	 * @param startAt
+	 * @param length
+	 * @return number of bytes read, or -1 at the end
+	 * @throws IOException
+	 *            If reading or writing fails. */
 	@Override
 	public int read(final byte[] out, final int startAt, final int length) throws IOException {
+
 		int answer = 0;
 		for (int i = 0; i < length; ++i) {
 			final int tmp = this.read();
@@ -159,20 +161,26 @@ public class Q_InputStream extends FilterInputStream {
 		}
 		return answer;
 	}
-	
-	/**
-	 * Not implemented!
-	 */
+
+	/** Marking is not supported.
+	 *
+	 * @throws IOException
+	 *             Always. */
 	@Override
-	public void reset() {
-		// empty
+	public void reset() throws IOException {
+
+		throw new IOException("Method not suported: reset()");
 	}
-	
-	/**
-	 * Not implemented! Will throw an IOException if used.
-	 */
+
+	/** Not supported.
+	 *
+	 * @param skip
+	 * @return nothing
+	 * @throws IOException
+	 *            Always. */
 	@Override
 	public long skip(final long skip) throws IOException {
-		throw new IOException( "Method not suported: skip()" );
+
+		throw new IOException("Method not suported: skip()");
 	}
 }

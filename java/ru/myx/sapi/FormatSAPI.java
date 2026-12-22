@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Base64;
 import java.util.Date;
+import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.TreeSet;
@@ -24,7 +25,6 @@ import ru.myx.ae3.base.BaseObject;
 import ru.myx.ae3.base.BasePrimitiveString;
 import ru.myx.ae3.base.BaseString;
 import ru.myx.ae3.binary.Transfer;
-import ru.myx.ae3.binary.TransferBuffer;
 import ru.myx.ae3.binary.TransferCopier;
 import ru.myx.ae3.ecma.Ecma;
 import ru.myx.ae3.exec.ExecThrown;
@@ -340,25 +340,7 @@ public class FormatSAPI {
 		if (bytes == null || bytes.length == 0) {
 			return "";
 		}
-		final char[] result = new char[bytes.length << 1];
-		int target = 0;
-		int source = 0;
-		for (int i = bytes.length - 1; i >= 0; --i) {
-			final byte current = bytes[source++];
-			{
-				final int hb = (current & 0xF0) >> 4;
-				result[target++] = (char) (hb <= 9
-					? '0' + hb
-					: 'a' + (hb - 10));
-			}
-			{
-				final int hb = (current & 0x0F) >> 0;
-				result[target++] = (char) (hb <= 9
-					? '0' + hb
-					: 'a' + (hb - 10));
-			}
-		}
-		return new String(result, 0, target);
+		return HexFormat.of().formatHex(bytes);
 	}
 
 	/** Formats binary value as hex, useful for formatting md5 checksums, etc.
@@ -378,25 +360,7 @@ public class FormatSAPI {
 		if (length == 0) {
 			return "";
 		}
-		final TransferBuffer buffer = binary.nextCopy();
-		final char[] result = new char[length << 1];
-		int target = 0;
-		for (int i = length - 1; i >= 0; --i) {
-			final int current = buffer.next();
-			{
-				final int hb = (current & 0xF0) >> 4;
-				result[target++] = (char) (hb <= 9
-					? '0' + hb
-					: 'a' + (hb - 10));
-			}
-			{
-				final int hb = (current & 0x0F) >> 0;
-				result[target++] = (char) (hb <= 9
-					? '0' + hb
-					: 'a' + (hb - 10));
-			}
-		}
-		return new String(result, 0, target);
+		return HexFormat.of().formatHex(binary.nextDirectArray());
 	}
 
 	/** @param bytes
